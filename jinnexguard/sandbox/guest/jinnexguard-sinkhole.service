@@ -1,0 +1,16 @@
+[Unit]
+Description=JinnexGuard sandbox network sinkhole
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/nft -f /opt/jinnexguard/rules.nft
+ExecStartPre=-/usr/sbin/ip link add sink0 type dummy
+ExecStartPre=/usr/sbin/ip link set sink0 up
+ExecStartPre=-/usr/sbin/ip route add default dev sink0 metric 1000
+ExecStart=/usr/bin/python3 -I /opt/jinnexguard/sinkhole.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

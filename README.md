@@ -4,6 +4,8 @@ Risk signals for a GitHub repository or an npm/PyPI package, **with evidence**.
 Run it **before** you install, clone or run something you don't know — before
 `npx … setup`, `npm install` or `pip install`. For a package, it compares
 **what actually gets installed** with the repository it claims to come from.
+With `--sandbox` it also installs and runs the target inside a disposable VM
+with no network, and reports what it tried to do.
 
 ```console
 $ jinnexguard ./demo-helper
@@ -29,9 +31,11 @@ Signals: 🔴 1 critical, 🟠 1 high
   event-stream) came from projects with a spotless reputation. JinnexGuard
   **surfaces signals with evidence** — file, line and the actual snippet — and
   leaves the judgment to you.
-- **It never runs the target's code.** Repositories are cloned shallow, with
-  git hooks disabled and without submodules; packages are downloaded and
-  extracted as data. Files are only read.
+- **It never runs the target's code on your machine.** Repositories are
+  cloned shallow, with git hooks disabled and without submodules; packages are
+  downloaded and extracted as data. Files are only read. The optional
+  `--sandbox` runs the code only inside a throwaway virtual machine with no
+  way out to the network (see [The sandbox](#the-sandbox)).
 - **The engine is pure standard library**, on purpose: easy to audit and no
   dependencies to watch. Only the optional MCP layer adds one (`mcp`).
 
@@ -57,6 +61,7 @@ jinnexguard npm:some-package              # what npm installs vs. its repository
 jinnexguard pypi:some-package==1.2.3      # a specific version
 jinnexguard owner/repo --online           # add reputation from the GitHub API
 jinnexguard ./my-repo --history           # secrets anywhere in git history
+jinnexguard npm:some-package --sandbox    # also install and run it in a VM
 jinnexguard owner/repo --json             # machine-readable report
 jinnexguard owner/repo --full             # do not group repeated findings
 ```
@@ -96,7 +101,8 @@ For clients configured with JSON:
 }
 ```
 
-It exposes one tool: `assess_repo(target, online=False, history=False, full=False)`.
+It exposes one tool:
+`assess_repo(target, online=False, history=False, full=False, sandbox=False)`.
 
 ## What it checks
 
@@ -142,26 +148,68 @@ new files that are not ignored); a folder without `.git` is scanned entirely.
    triggers or permissions, shell injection in `run:`, actions not pinned to a
    commit SHA, workflows that commit on a timer to fake activity, submodules.
 10. **Impersonation** — package names that are nearly identical to popular ones.
-10. **Precompiled binaries** — programs, libraries and kernel drivers committed
+11. **Precompiled binaries** — programs, libraries and kernel drivers committed
     to the repository (Windows, Linux and macOS formats, recognized by their
     headers and never run), and whether the code, a script or the agent
     instructions start them. Nobody can check that a binary matches its source.
-11. **Published package vs. repository** — what `npm install` or `pip install`
+12. **Published package vs. repository** — what `npm install` or `pip install`
     downloads does not have to come from the repository shown on its page (the
     xz-utils backdoor lived in the release tarball, not in git). JinnexGuard
     downloads the artifact, extracts it as data and compares it with the
     repository at that version's commit or tag, using provenance (npm SLSA,
     PyPI Trusted Publishing) when it exists.
-12. **Reputation** (optional, `--online`) — age, stars vs. age, owner account.
+13. **Reputation** (optional, `--online`) — age, stars vs. age, owner account.
     Context, not a verdict.
+14. **Behaviour when run** (optional, `--sandbox`) — what the target does when
+    it is installed and imported: the connections it opens and what it sends,
+    DNS lookups, files it writes outside its folder (shell startup files,
+    autostart entries, SSH keys), processes it leaves running, and network
+    tools it calls. For an MCP server, it is started and asked for its tools
+    the way an agent would, and the text it advertises is compared with the
+    code and with a second request a few seconds later.
 
 JinnexGuard looks at a server before you install it. What a running server
-advertises can still change afterwards, so pair it with a runtime scanner such
-as [Snyk Agent Scan](https://github.com/snyk/agent-scan) (formerly mcp-scan).
+advertises can still change later, so pair it with a runtime scanner such as
+[Snyk Agent Scan](https://github.com/snyk/agent-scan) (formerly mcp-scan).
 
 Each finding has a severity (`info` to `critical`), a file, a line and the
 actual snippet. Repeated findings are grouped with a `count` and
 `more_locations`; `--full` (CLI) or `full=True` (MCP) lists them one by one.
+
+## The sandbox
+
+`--sandbox` is the only part of JinnexGuard that runs the target's code, and it
+does so only inside a QEMU/KVM virtual machine created for that scan and
+deleted when it ends:
+
+- The repository or package is copied into a fresh layer on top of a base
+  image; its dependencies are installed through a proxy on your machine that
+  only lets through the official npm and PyPI registries.
+- Then it is installed, its install scripts run and it is imported as an
+  unprivileged user, with **no network**: every DNS lookup and connection goes
+  to a fake server inside the VM that answers and records what was sent. Other
+  traffic is dropped, and a capture taken outside the VM checks that nothing
+  got out.
+- The findings quote that evidence: the destination, the request, the file or
+  the process.
+
+It needs Linux with KVM (`/dev/kvm` readable by your user), QEMU and OpenSSH,
+and takes a few minutes per target. Prepare it once:
+
+```bash
+jinnexguard-sandbox setup     # builds the VM image here (~350 MB download)
+jinnexguard-sandbox status    # where it lives and whether it is ready
+```
+
+The image is built on your machine from Debian's official cloud image,
+checked against its published hashes, with an SSH key generated for your
+installation that JinnexGuard uses only to drive its own VMs over `127.0.0.1`.
+Everything lives in `~/.local/share/jinnexguard/sandbox`; set
+`JINNEXGUARD_SANDBOX_DIR` to put it elsewhere (for example a larger disk).
+
+A target with nothing to install (no `package.json`, `setup.py`,
+`pyproject.toml` or `requirements.txt`) is reported as such and the VM is not
+started.
 
 ## The report quotes untrusted content
 

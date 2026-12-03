@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-03
+
+### Added
+
+- `--sandbox` (CLI) and `sandbox=True` (MCP `assess_repo`): installs and runs
+  the target inside a disposable QEMU/KVM virtual machine with no network, and
+  reports what it tried to do, with evidence: connections and the data they
+  carried, DNS lookups, files written outside its folder, processes left
+  running and network tools it called. Dependencies are installed only from
+  the official npm and PyPI registries; every other connection goes to a fake
+  server inside the VM. New finding category `sandbox`. Linux with KVM only.
+- MCP servers in the sandbox are started and asked for their tools the way an
+  agent would. The report shows the live tool text and its fingerprint, the
+  usual checks on that text, and whether it changed between two requests a
+  few seconds apart.
+- `jinnexguard-sandbox setup` builds the VM image on your machine from
+  Debian's official cloud image (verified against its published hashes), and
+  `jinnexguard-sandbox status` shows whether it is ready.
+
+### Changed
+
+- Scans without `--sandbox` work exactly as in 1.0.3; the target's code is
+  still never run on your machine.
+
 ## [1.0.3] - 2026-11-12
 
 ### Added
@@ -106,5 +130,8 @@ First public release.
   clients.
 - Support for Linux, macOS and Windows on Python 3.11 and later.
 
+[1.1.0]: https://github.com/ricardorincon719/jinnexguard/releases/tag/v1.1.0
+[1.0.3]: https://github.com/ricardorincon719/jinnexguard/releases/tag/v1.0.3
+[1.0.2]: https://github.com/ricardorincon719/jinnexguard/releases/tag/v1.0.2
 [1.0.1]: https://github.com/ricardorincon719/jinnexguard/releases/tag/v1.0.1
 [1.0.0]: https://github.com/ricardorincon719/jinnexguard/releases/tag/v1.0.0

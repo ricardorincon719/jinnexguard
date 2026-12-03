@@ -1,9 +1,10 @@
 # Security policy
 
 JinnexGuard reads repositories and packages that may be malicious, so a flaw in
-it matters: target code that ends up being executed, a file written outside the
-temporary folder while extracting a package, or a report that lets instructions
-through to the agent reading it.
+it matters: target code that ends up being executed on your machine, code
+running in the `--sandbox` VM that reaches the network or the host, a file
+written outside the temporary folder while extracting a package, or a report
+that lets instructions through to the agent reading it.
 
 ## Reporting a vulnerability
 

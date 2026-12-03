@@ -7,6 +7,7 @@
   jinnexguard owner/repo --full     # do not group repeated findings
   jinnexguard npm:left-pad          # what gets installed vs. its repo
   jinnexguard pypi:requests==2.32.3
+  jinnexguard owner/repo --sandbox  # also run it in a disposable VM (Linux + KVM)
 
 Exit code: the highest severity found (0 info … 4 critical), or 10 if the scan
 failed or was incomplete — a scan that did not finish never passes as clean.
@@ -32,6 +33,7 @@ examples:
   jinnexguard owner/repo --online           add reputation from the GitHub API
   jinnexguard npm:left-pad                  what npm installs vs. its repository
   jinnexguard pypi:requests==2.32.3         a pinned PyPI release
+  jinnexguard owner/repo --sandbox          also run it in a disposable offline VM
   jinnexguard owner/repo --json             machine-readable output"""
 
 ICON = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🔵", "info": "⚪"}
@@ -95,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
         prog="jinnexguard",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Risk signals for a repository or an npm/PyPI package, with evidence. "
-                    "Never runs the target's code.",
+                    "Never runs the target's code on your machine; --sandbox runs it inside "
+                    "a disposable VM with no network.",
         epilog=EXAMPLES + "\n\nExit code: highest severity found (0 info … 4 critical); "
                f"{EXIT_SCAN_ERROR} if the scan failed or was incomplete.")
     parser.add_argument("target", help="owner/repo, a GitHub/GitLab/Codeberg/Bitbucket URL, "
@@ -105,6 +108,10 @@ def main(argv: list[str] | None = None) -> int:
                              "compare what it published to npm/PyPI")
     parser.add_argument("--history", action="store_true",
                         help="also search the whole git history for secrets")
+    parser.add_argument("--sandbox", action="store_true",
+                        help="also install and run the target in a disposable VM with no "
+                             "network, and report what it tried to do (Linux with KVM and "
+                             "QEMU; takes a few minutes)")
     parser.add_argument("--json", action="store_true", help="raw JSON output")
     parser.add_argument("--full", action="store_true",
                         help="do not group repeated findings (same title in many files)")
@@ -116,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_SCAN_ERROR
     args = parser.parse_args(argv)
 
-    report = assess(args.target, online=args.online, history=args.history)
+    report = assess(args.target, online=args.online, history=args.history,
+                    sandbox=args.sandbox)
     if args.json:
         print(json.dumps(report.to_dict(compact=not args.full), ensure_ascii=False, indent=2))
     else:

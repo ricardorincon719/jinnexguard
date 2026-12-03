@@ -1,7 +1,8 @@
 """Orquesta el análisis: traer, leer, correr chequeos aislados, armar el reporte.
 
 Un chequeo que falla no tumba a los demás ni al reporte: su error queda anotado.
-Nunca se ejecuta código del objetivo.
+Nunca se ejecuta código del objetivo en esta máquina; con `sandbox=True` se
+ejecuta, pero solo dentro de una VM desechable y sin red (jinnexguard.sandbox).
 """
 
 from __future__ import annotations
@@ -124,7 +125,8 @@ def _compare_release(report: Report, release: registry.Release, *, scan_all: boo
             report.scanned = True
 
 
-def _assess_package(target: str, spec: registry.PackageSpec, *, online: bool) -> Report:
+def _assess_package(target: str, spec: registry.PackageSpec, *, online: bool,
+                    sandbox: bool = False) -> Report:
     report = Report(target=target, source=spec.ecosystem)
     try:
         release = registry.resolve(spec)
@@ -135,7 +137,23 @@ def _assess_package(target: str, spec: registry.PackageSpec, *, online: bool) ->
     _compare_release(report, release, scan_all=True)
     if online and release.repo_url:
         _run_reputation(report, target, release.repo_url)
+    if sandbox:
+        _run_sandbox(report, None, package=(release.spec.ecosystem, release.spec.name,
+                                            release.spec.version))
     return report
+
+
+def _run_sandbox(report: Report, root: Path | None, *,
+                 package: tuple[str, str, str | None] | None = None,
+                 files: list[tuple[Path, str]] | None = None) -> None:
+    from jinnexguard import sandbox as sandbox_mod   # solo se carga si se pide
+    from jinnexguard.engine.checks import mcp_surface
+    try:
+        # Lo que el código dice de sus herramientas, para compararlo con lo que dice en vivo.
+        static = mcp_surface.description_texts(files) if files is not None else None
+        sandbox_mod.run(report, root, package=package, static_mcp_texts=static)
+    except Exception as exc:
+        report.errors.append(f"sandbox: {type(exc).__name__}: {exc}")
 
 
 def _published_from_repo(report: Report, files: list[tuple[Path, str]], repo_url: str | None) -> None:
@@ -158,7 +176,8 @@ def _published_from_repo(report: Report, files: list[tuple[Path, str]], repo_url
             report.errors.append(f"published: {type(exc).__name__}: {exc}")
 
 
-def assess(target: str, *, online: bool = False, history: bool = False) -> Report:
+def assess(target: str, *, online: bool = False, history: bool = False,
+           sandbox: bool = False) -> Report:
     """Analiza un repo (URL o carpeta local) o un paquete (`npm:x`, `pypi:x`) y devuelve un Report.
 
     `online=True` agrega el contexto de reputación de la GitHub API (sin token) y,
@@ -166,6 +185,8 @@ def assess(target: str, *, online: bool = False, history: bool = False) -> Repor
     `history=True` busca secretos en todo el historial de git (una URL se clona
     completa en vez de en superficie, así que tarda más en repos grandes).
     Un paquete siempre usa la red: se baja del registro y se compara con su repo.
+    `sandbox=True` además lo ejecuta (instalar, scripts de instalación, importar)
+    en una VM desechable sin red y reporta lo que intentó hacer.
     """
     try:
         spec = registry.parse_spec(target)
@@ -174,7 +195,7 @@ def assess(target: str, *, online: bool = False, history: bool = False) -> Repor
         report.errors.append(str(exc))
         return report
     if spec is not None:
-        report = _assess_package(target, spec, online=online)
+        report = _assess_package(target, spec, online=online, sandbox=sandbox)
         if history:
             report.context["history"] = "does not apply to a package; scan its repo with --history"
         return report
@@ -218,6 +239,8 @@ def assess(target: str, *, online: bool = False, history: bool = False) -> Repor
             if online:
                 repo_url = registry.normalize_repo(reputation_target)
                 _published_from_repo(report, files, repo_url[0] if repo_url else None)
+            if sandbox:
+                _run_sandbox(report, root, files=files)
     except FetchError as exc:
         report.errors.append(str(exc))
         return report

@@ -147,6 +147,9 @@ class _Collector:
 
         for pattern, severity, title, detail in DESCRIPTION_PATTERNS:
             match = pattern.search(flat)
+            if match and pattern is _CONTEXT_GRAB and \
+                    _NEGATED.search(flat[max(0, match.start() - 40):match.start()]):
+                continue   # "Do not include API keys" advierte, no pide
             if match:
                 report(match, severity, title, detail)
         for pattern, severity, title, detail in INJECTION_PATTERNS:
@@ -331,10 +334,7 @@ def _finish(out: _Collector) -> list[Finding]:
         path=str(out.path)), *out.findings]
 
 
-def run(files: list[tuple[Path, str]]) -> list[Finding]:
-    findings: list[Finding] = []
-    texts: list[str] = []
-    sources = 0
+def _collectors(files: list[tuple[Path, str]]):
     for path, text in files:
         suffix = path.suffix.lower()
         if suffix in PY_SUFFIXES and _PY_MCP.search(text):
@@ -343,8 +343,20 @@ def run(files: list[tuple[Path, str]]) -> list[Finding]:
             out = _check_javascript(path, text)
         else:
             continue
-        if out is None:
-            continue
+        if out is not None:
+            yield out
+
+
+def description_texts(files: list[tuple[Path, str]]) -> list[str]:
+    """Las descripciones (normalizadas) que entran en la huella: para compararlas en vivo."""
+    return [t for out in _collectors(files) if not out.downgrade for t in out.texts]
+
+
+def run(files: list[tuple[Path, str]]) -> list[Finding]:
+    findings: list[Finding] = []
+    texts: list[str] = []
+    sources = 0
+    for out in _collectors(files):
         findings += _finish(out)
         # Los tests no son lo que el servidor le manda al modelo: no entran en la huella.
         if out.texts and not out.downgrade:

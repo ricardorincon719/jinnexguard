@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# Red del usuario `runner` (el que ejecuta el repo analizado) dentro de la VM:
+# todo su TCP va al sumidero, su DNS al DNS falso, y el resto se registra y se tira.
+# Solo se toca lo que tiene socket de `runner`: los paquetes sin dueño (ACK del
+# kernel, sshd del arnés) no deben caer aquí. Además, QEMU corre con
+# restrict=on: aunque esto fallara, nada llegaría a internet.
+
+table inet jinnexguard
+delete table inet jinnexguard
+
+table inet jinnexguard {
+	chain out_nat {
+		type nat hook output priority -100; policy accept;
+		meta nfproto ipv4 meta skuid "runner" udp dport 53 redirect to :53
+		meta nfproto ipv4 meta skuid "runner" meta l4proto tcp redirect to :9999
+	}
+	chain out_filter {
+		type filter hook output priority 0; policy accept;
+		meta skuid "runner" jump runner_out
+	}
+	chain runner_out {
+		meta nfproto ipv6 log prefix "jg-drop6: " drop
+		tcp dport 9999 accept
+		udp dport 53 ip daddr 127.0.0.0/8 accept
+		log prefix "jg-drop: " drop
+	}
+}
